@@ -1,12 +1,12 @@
-# LeadCurate Property Decision Tool - HyperFrames Video Plan
+# Property Decision Tool - HyperFrames Video Plan
 
 ## Objective
 
-Create a 70-second product explainer showing how LeadCurate turns thousands of curated territory records into navigable opportunities, market context, deal calculations, and field action without asking the client to replace their current software.
+Create a 70-second product explainer showing how Property Decision Tool turns thousands of curated territory records into navigable opportunities, market context, deal calculations, and field action without asking the client to replace their current software.
 
 Primary audience: real-estate investors, acquisitions teams, consultants, contractors, and potential white-label clients.
 
-Primary CTA: `Bring your territory data to life with LeadCurate.`
+Primary CTA: `Bring your property data to life.`
 
 ## Format
 
@@ -21,7 +21,7 @@ Primary CTA: `Bring your territory data to life with LeadCurate.`
 - Style: warm editorial property intelligence; professional, evidence-led, and calm rather than futuristic.
 - Background: warm ivory `#FBFAF6`.
 - Primary: deep forest `#073B2E`.
-- Accent: LeadCurate green `#0F5A45`.
+- Accent: decision green `#0F5A45`.
 - Supporting signals: clay `#A34A2B` and amber `#AE7216`.
 - Text: ink `#18231F`; muted `#647069`.
 - Display type: Lora, 700-800, 64-104 px.
@@ -53,17 +53,17 @@ Motion: source labels enter from different directions; the property address shar
 
 ### 2. Start where the work starts - 0:07-0:16
 
-Hero frame: five equally weighted entry routes appear around the LeadCurate workspace: browse opportunity categories, choose from the map, open an assigned property, launch from a CRM, or use plain-language search.
+Hero frame: five equally weighted entry routes appear around the Property Decision Tool workspace: browse opportunity categories, choose from the map, open a field brief, launch from a CRM, or use plain-language search.
 
 On-screen copy: `Browse. Map. Launch. Search. Continue.`
 
-Narration: "Every team works differently. Start with a territory category, a map, an assignment, a property already open in the CRM, or a plain-language request."
+Narration: "Every team works differently. Start with a territory category, a map, a field brief, a property already open in the CRM, or a plain-language request."
 
 Motion: each entry route attaches to the same workspace in sequence; none is presented as the required first step. Push slide.
 
 ### 3. Navigate thousands of records - 0:16-0:25
 
-Hero frame: opportunity category counts, property/source filters, and a realistic record table from one protected territory. One category selection narrows the rows; a brief search chip appears as an optional shortcut.
+Hero frame: opportunity category counts, property/source filters, and a realistic record table from one configured client record set. One category selection narrows the rows; a brief search chip appears as an optional shortcut.
 
 On-screen copy: `One customer. One authorized territory. Many ways in.`
 
@@ -103,9 +103,9 @@ Motion: strategy tabs enter in sequence; MAO and profit values reveal vertically
 
 ### 7. Fit the client's workflow - 0:53-1:02
 
-Hero frame: LeadCurate database at center, with a client dashboard, CRM button, secure link, and outside CSV connecting around it.
+Hero frame: the client property database at center, with a client dashboard, CRM button, secure link, and outside CSV connecting around it.
 
-On-screen copy: `LeadCurate foundation. Client tools stay connected.`
+On-screen copy: `One decision tool. Client systems stay connected.`
 
 Narration: "Clients can use it as a secure standalone workspace, embed it in a dashboard, or launch it from the CRM they already use."
 
@@ -113,26 +113,26 @@ Motion: center database enters first; integration surfaces attach one at a time.
 
 ### 8. Move from intelligence to action - 1:02-1:10
 
-Hero frame: laptop analysis hands off to a phone field assignment, then resolves to the LeadCurate wordmark and CTA.
+Hero frame: laptop analysis hands off to a phone field brief, then resolves to the Property Decision Tool title and CTA.
 
 On-screen copy: `Find. Understand. Decide. Act.`
 
-CTA: `Bring your territory data to life with LeadCurate.`
+CTA: `Bring your property data to life.`
 
-Narration: "From office research to field verification, LeadCurate turns curated data into decisions your clients can act on."
+Narration: "From office research to field verification, Property Decision Tool turns curated data into decisions your clients can act on."
 
 Motion: phone card rises beside the laptop; final four verbs enter with distinct timing; gentle blur crossfade to forest end card. Final-scene elements may fade out during the last 0.5 seconds.
 
 ## Source Captures Needed
 
 - Browse opportunities screen with category counts and filters.
-- The multiple starting paths: browse, map, CRM launch, assignments, import, and search.
+- The multiple starting paths: browse, map, CRM launch, field brief, import, and search.
 - Selected property header and source signals.
 - Complete property record panel.
 - Market and comparable-property view.
 - Flip, Rental, BRRRR, and Wholesale calculator states.
 - Connect-data drawer showing territory, client database, and outside lists.
-- Map and field-assignment view.
+- Map and email-ready field-brief view.
 - White-label and embed controls.
 
 ## Production Checklist

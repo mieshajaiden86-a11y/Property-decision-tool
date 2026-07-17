@@ -89,7 +89,7 @@ const demoProperties: PropertyRecord[] = [
     soldPrice: 0,
     saleDate: "",
     signals: ["Tax delinquent", "Probate", "Open permit", "Absentee owner"],
-    source: "LeadCurate sample feed",
+    source: "Sample property feed",
     refreshed: "Today, 8:42 AM",
     rawFields: { "Tax status": "Delinquent", "Probate case": "PR-2026-1842", "Permit status": "Open", "Owner mailing state": "FL" },
   },
@@ -241,8 +241,8 @@ function sourceToRecord(row: Record<string, unknown>, index: number, source = "C
     baths: numberFrom(readFirst(row, ["baths", "bathrooms"])),
     sqft: numberFrom(readFirst(row, ["sqft", "square feet", "building size"])),
     yearBuilt: numberFrom(readFirst(row, ["year built", "year"])),
-    lat: numberFrom(readFirst(row, ["lat", "latitude"]), 33.749),
-    lng: numberFrom(readFirst(row, ["lng", "lon", "longitude"]), -84.388),
+    lat: numberFrom(readFirst(row, ["lat", "latitude"]), Number.NaN),
+    lng: numberFrom(readFirst(row, ["lng", "lon", "longitude"]), Number.NaN),
     askingPrice: numberFrom(readFirst(row, ["asking price", "price", "purchase price"])),
     arv: numberFrom(readFirst(row, ["arv", "after repair value", "estimated value"])),
     repairs: numberFrom(readFirst(row, ["repairs", "repair cost", "rehab"])),
@@ -339,7 +339,7 @@ export function PropertyTool() {
   const [advanced, setAdvanced] = useState(false);
   const [view, setView] = useState<"browse" | "analyze" | "market" | "map">("analyze");
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [brandName, setBrandName] = useState("LeadCurate");
+  const [brandName, setBrandName] = useState("Property Decision Tool");
   const [accent, setAccent] = useState("#0f5a45");
   const [assigned, setAssigned] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -353,43 +353,72 @@ export function PropertyTool() {
   const [holdingMonths, setHoldingMonths] = useState(6);
   const [monthlyHolding, setMonthlyHolding] = useState(1450);
   const [sellingPct, setSellingPct] = useState(8);
+  const [closingPct, setClosingPct] = useState(2.5);
   const [targetProfit, setTargetProfit] = useState(42000);
   const [downPaymentPct, setDownPaymentPct] = useState(20);
+  const [monthlyRent, setMonthlyRent] = useState(selected.rent);
+  const [monthlyFinancing, setMonthlyFinancing] = useState(0);
+  const [monthlyOperating, setMonthlyOperating] = useState(420);
+  const [refinanceLtv, setRefinanceLtv] = useState(75);
 
   useEffect(() => {
     setArv(selected.arv || 300000);
     setPurchase(selected.askingPrice || 0);
     setRepairs(selected.repairs || 0);
-  }, [selected.id, selected.arv, selected.askingPrice, selected.repairs]);
+    setMonthlyRent(selected.rent || 0);
+    setAssigned(false);
+  }, [selected.id, selected.arv, selected.askingPrice, selected.repairs, selected.rent]);
 
   useEffect(() => {
-    const savedBrand = window.localStorage.getItem("property-tool-brand");
+    const savedBrand = window.localStorage.getItem("property-tool-brand-v2");
     const savedAccent = window.localStorage.getItem("property-tool-accent");
     if (savedBrand && savedBrand !== "Your Brand") setBrandName(savedBrand);
     if (savedAccent) setAccent(savedAccent);
   }, []);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requestedBrand = params.get("brand");
+    const requestedProperty = params.get("property");
+    if (requestedBrand) setBrandName(requestedBrand);
+    if (!requestedProperty) return;
+    const loaded = records.find((record) => record.id === requestedProperty || record.apn === requestedProperty || record.address.toLowerCase() === requestedProperty.toLowerCase());
+    if (loaded) {
+      setSelectedId(loaded.id);
+      setView("analyze");
+      return;
+    }
+    void pullConnectedRecords(requestedProperty).then(({ records: connected }) => {
+      if (!connected.length) return;
+      const match = connected.find((record) => record.id === requestedProperty || record.apn === requestedProperty) ?? connected[0];
+      setSelectedId(match.id);
+      setView("analyze");
+    }).catch(() => undefined);
+    // The URL is read once so an embedded property remains stable during use.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const results = useMemo(() => {
     const sellingCosts = arv * (sellingPct / 100);
     const holdingCosts = holdingMonths * monthlyHolding;
-    const closingCosts = purchase * 0.025;
+    const closingCosts = purchase * (closingPct / 100);
     const projectCost = purchase + repairs + holdingCosts + sellingCosts + closingCosts;
     const profit = arv - projectCost;
     const mao = Math.max(0, arv - repairs - holdingCosts - sellingCosts - targetProfit - closingCosts);
     const cashNeeded = purchase * (downPaymentPct / 100) + repairs + holdingCosts + closingCosts;
     const roi = cashNeeded > 0 ? (profit / cashNeeded) * 100 : 0;
-    const monthlyCashFlow = selected.rent - purchase * 0.0062 - 420;
+    const monthlyCashFlow = monthlyRent - monthlyFinancing - monthlyOperating;
     const wholesaleFee = Math.max(0, mao - purchase);
-    const refinance = arv * 0.75;
+    const refinance = arv * (refinanceLtv / 100);
     const cashLeft = Math.max(0, projectCost - refinance);
     return { sellingCosts, holdingCosts, closingCosts, projectCost, profit, mao, cashNeeded, roi, monthlyCashFlow, wholesaleFee, refinance, cashLeft };
-  }, [arv, sellingPct, holdingMonths, monthlyHolding, purchase, repairs, targetProfit, downPaymentPct, selected.rent]);
+  }, [arv, sellingPct, closingPct, holdingMonths, monthlyHolding, purchase, repairs, targetProfit, downPaymentPct, monthlyRent, monthlyFinancing, monthlyOperating, refinanceLtv]);
 
   const comparables = useMemo(() => records
-    .filter((record) => record.id !== selected.id && record.sqft > 0 && (record.soldPrice > 0 || record.arv > 0))
+    .filter((record) => record.id !== selected.id && record.sqft > 0 && record.soldPrice > 0)
     .map((record) => {
       const distance = distanceMiles(selected, record);
-      const value = record.soldPrice || record.arv;
+      const value = record.soldPrice;
       const similarity =
         (record.zip === selected.zip ? 35 : record.city === selected.city ? 20 : 0) +
         (record.propertyType.toLowerCase() === selected.propertyType.toLowerCase() ? 25 : 0) +
@@ -449,7 +478,7 @@ export function PropertyTool() {
     } else {
       setResultIds([]);
       setResultTotal(0);
-      setSearchNotice("Searching the connected LeadCurate territory…");
+      setSearchNotice("Searching the connected property database…");
     }
 
     try {
@@ -510,7 +539,7 @@ export function PropertyTool() {
         setResultIds(imported.records.slice(0, 12).map((record) => record.id));
         setResultTotal(imported.total);
         setConnectorStatus(`${imported.total.toLocaleString()} found`);
-        setSearchNotice(`${imported.total.toLocaleString()} database records found with complete source fields.`);
+        setSearchNotice(`${imported.total.toLocaleString()} database records found with their available source fields.`);
         setPanel(null);
       } else {
         setConnectorStatus("Ready for server details");
@@ -521,7 +550,7 @@ export function PropertyTool() {
   }
 
   function saveBrand() {
-    window.localStorage.setItem("property-tool-brand", brandName);
+    window.localStorage.setItem("property-tool-brand-v2", brandName);
     window.localStorage.setItem("property-tool-accent", accent);
     setPanel(null);
   }
@@ -562,12 +591,12 @@ export function PropertyTool() {
             <button type="submit" disabled={searching}>{searching ? <SpinnerGap size={18} className="spin" /> : "Search"}</button>
           </form>
           <button className="icon-button" aria-label="Open settings" onClick={() => setPanel("data")}><SlidersHorizontal size={20} /></button>
-          <button className="profile"><UserCircle size={27} /><span>Workspace</span></button>
+          <div className="profile"><UserCircle size={27} /><span>Workspace</span></div>
         </header>
 
         <div className="notice">
           <Info size={15} /><span>{searchNotice}</span>
-          <div className="dataset-health"><Database size={14} /><strong>{records.length.toLocaleString()}</strong> loaded · {sourceCount} sources · territory protected</div>
+          <div className="dataset-health"><Database size={14} /><strong>{records.length.toLocaleString()}</strong> loaded · {sourceCount} sources · current workspace</div>
         </div>
 
         {searchResults.length > 0 && <section className="record-navigator" aria-label="Matching property records">
@@ -594,7 +623,7 @@ export function PropertyTool() {
 
         <div className="signal-row" aria-label="Property signals">
           {selected.signals.map((signal, index) => <span key={signal} className={index < 2 ? "signal hot" : "signal"}>{signal}</span>)}
-          <span className="source-note">Confirmed and imported signals stay tied to their source.</span>
+          <span className="source-note">Source and imported signals stay tied to the record that supplied them.</span>
         </div></>}
 
         <div className="view-switch" role="tablist">
@@ -623,10 +652,17 @@ export function PropertyTool() {
                 <MoneyField label="Purchase price" value={purchase} onChange={setPurchase} hint="Seller ask or offer" />
                 <MoneyField label="Repairs" value={repairs} onChange={setRepairs} hint="Rehab estimate" />
                 <MoneyField label="Target profit" value={targetProfit} onChange={setTargetProfit} hint="Your minimum goal" />
+                {(strategy === "Rental" || strategy === "BRRRR") && <>
+                  <MoneyField label="Monthly rent" value={monthlyRent} onChange={setMonthlyRent} hint="Expected collected rent" />
+                  <MoneyField label="Monthly financing" value={monthlyFinancing} onChange={setMonthlyFinancing} hint="Loan payment or financing cost" />
+                  <MoneyField label="Monthly operating costs" value={monthlyOperating} onChange={setMonthlyOperating} hint="Taxes, insurance, maintenance and management" />
+                </>}
+                {strategy === "BRRRR" && <NumberField label="Refinance loan-to-value" value={refinanceLtv} onChange={setRefinanceLtv} suffix="% of ARV" />}
                 {advanced && <>
                   <NumberField label="Holding period" value={holdingMonths} onChange={setHoldingMonths} suffix="months" />
                   <MoneyField label="Monthly holding" value={monthlyHolding} onChange={setMonthlyHolding} hint="Taxes, utilities, interest" />
                   <NumberField label="Selling costs" value={sellingPct} onChange={setSellingPct} suffix="% of ARV" />
+                  <NumberField label="Closing costs" value={closingPct} onChange={setClosingPct} suffix="% of purchase" />
                   <NumberField label="Cash down" value={downPaymentPct} onChange={setDownPaymentPct} suffix="%" />
                 </>}
               </div>
@@ -643,7 +679,7 @@ export function PropertyTool() {
               </>}
               {strategy === "Rental" && <>
                 <Result label="Estimated monthly cash flow" value={money.format(results.monthlyCashFlow)} primary />
-                <div className="result-pair"><Result label="Monthly rent" value={money.format(selected.rent)} /><Result label="Cash needed" value={money.format(results.cashNeeded)} /></div>
+                <div className="result-pair"><Result label="Monthly rent" value={money.format(monthlyRent)} /><Result label="Cash needed" value={money.format(results.cashNeeded)} /></div>
               </>}
               {strategy === "BRRRR" && <>
                 <Result label="Estimated refinance" value={money.format(results.refinance)} primary />
@@ -655,15 +691,15 @@ export function PropertyTool() {
               </>}
 
               <div className="direction-box">
-                <div className="eyebrow">Suggested direction</div>
-                <h3>{purchase <= results.mao ? "Verify condition and seller authority." : "Rework the offer or find a stronger exit."}</h3>
+                <div className="eyebrow">What the current inputs show</div>
+                <h3>{purchase <= results.mao ? "The purchase price is within the calculated MAO." : `The purchase price is ${money.format(purchase - results.mao)} above the calculated MAO.`}</h3>
                 <ul>
-                  <li>Confirm the open permit and final inspection status.</li>
-                  <li>Validate ARV with three local sold comparables.</li>
-                  <li>Request a field repair estimate before finalizing.</li>
+                  <li>{comparables.length ? `${comparables.length} qualifying sold records are available in the market view.` : "No qualifying sold records are loaded for a comparable-value check."}</li>
+                  <li>The repair amount used in this calculation is {money.format(repairs)}.</li>
+                  <li>{selected.signals.length ? `This record includes: ${selected.signals.join(", ")}. Review the attached source fields for support.` : "No opportunity signals were supplied with this record."}</li>
                 </ul>
               </div>
-              <button className="primary-button" onClick={() => setView("map")}><NavigationArrow size={18} weight="fill" /> Assign field check</button>
+              <button className="primary-button" onClick={() => setView("map")}><NavigationArrow size={18} weight="fill" /> Prepare field brief</button>
               <button className="secondary-button full" onClick={() => window.print()}><Printer size={18} /> Print decision report</button>
               <p className="disclaimer">Decision support only. Verify source records, title, value, condition, and applicable laws.</p>
             </aside>
@@ -688,40 +724,38 @@ export function PropertyTool() {
             </div>
 
             {panel === "data" && <div className="drawer-body">
-              <h3>Make every client database searchable</h3><p>LeadCurate remains the foundation. Connect the client’s authorized territory, then let them add outside lists without mixing data from another customer.</p>
-              <div className="connection-flow"><span><strong>1</strong> LeadCurate territory</span><ArrowRight size={16} /><span><strong>2</strong> Client database</span><ArrowRight size={16} /><span><strong>3</strong> Optional outside lists</span></div>
+              <h3>Make every client database searchable</h3><p>Connect the client’s authorized property database, then let them add outside lists without mixing those records into the original source.</p>
+              <div className="connection-flow"><span><strong>1</strong> Client territory</span><ArrowRight size={16} /><span><strong>2</strong> Property database</span><ArrowRight size={16} /><span><strong>3</strong> Optional outside lists</span></div>
               <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={importCsv} />
-              <button className="connect-card featured" onClick={testConnector}><span><Database size={25} /></span><div><strong>Search the connected territory</strong><small>Pull matching LeadCurate and client records with complete source fields.</small></div><em>{connectorStatus}</em></button>
+              <button className="connect-card featured" onClick={testConnector}><span><Database size={25} /></span><div><strong>Search the connected territory</strong><small>Pull matching property records with the source fields that are available.</small></div><em>{connectorStatus}</em></button>
               <button className="connect-card" onClick={() => fileInput.current?.click()}><span><FileCsv size={25} /></span><div><strong>Import an outside list</strong><small>Address is the only required column. Common fields map automatically and unfamiliar columns stay attached.</small></div><UploadSimple size={20} /></button>
-              <div className="connector-note"><Info size={18} /><span>Database credentials stay on the server. Search is restricted to the configured customer territory; uploaded lists remain labeled by source.</span></div>
+              <div className="connector-note"><Info size={18} /><span>Database credentials stay on the server. The connected database must enforce the customer’s territory rules; uploaded lists remain labeled by source.</span></div>
             </div>}
 
             {panel === "map" && <div className="drawer-body">
-              <h3>Choose a map provider</h3><p>The open-source option works immediately. Clients can switch providers later without changing the calculator.</p>
+              <h3>Active map provider</h3><p>The open-source map is the map provider enabled in this build.</p>
               <div className="provider-row selected"><span><MapPin size={24} /></span><div><strong>MapLibre + open map tiles</strong><small>Active · no user account required</small></div><Check size={21} weight="bold" /></div>
-              <div className="provider-row"><span><MapPin size={24} /></span><div><strong>Google Maps</strong><small>Optional · client provides a Google Maps Platform key</small></div><button>Configure later</button></div>
-              <div className="provider-row"><span><MapPin size={24} /></span><div><strong>Mapbox</strong><small>Optional · client provides a Mapbox token</small></div><button>Configure later</button></div>
-              <div className="connector-note"><Info size={18} /><span>Gmail login is not required for maps. Map access and email access stay separate.</span></div>
+              <div className="connector-note"><Info size={18} /><span>Google Maps and Mapbox are not connected controls in this build. Either can be added later with that provider’s credentials.</span></div>
             </div>}
 
             {panel === "email" && <div className="drawer-body">
-              <h3>Email a decision report</h3><p>Gmail is optional and only used to send reports or open a client’s existing communication workflow.</p>
-              <div className="provider-row"><span><EnvelopeSimple size={24} /></span><div><strong>Gmail</strong><small>Requires the client’s Google OAuth app credentials</small></div><button>Setup required</button></div>
+              <h3>Email a decision summary</h3><p>This uses the email application already installed or configured on the user’s device.</p>
               <div className="provider-row"><span><LinkSimple size={24} /></span><div><strong>Use a mail link</strong><small>Works now with the user’s default email application</small></div><a href={`mailto:?subject=Property decision: ${selected.address}&body=Review ${selected.address} — estimated MAO ${money.format(results.mao)}.`}>Open email</a></div>
+              <div className="connector-note"><Info size={18} /><span>Direct Gmail sending is not enabled. A client can add Google OAuth later if they want messages sent inside the tool.</span></div>
             </div>}
 
             {panel === "embed" && <div className="drawer-body">
               <h3>Embed this tool anywhere</h3><p>Place one script on a client page. The tool opens with the property already selected and inherits the configured brand.</p>
               <pre className="code-block"><code>{embedCode}</code></pre>
               <button className="primary-button" onClick={copyEmbed}>{copied ? <Check size={18} /> : <ClipboardText size={18} />}{copied ? "Copied" : "Copy embed code"}</button>
-              <div className="embed-options"><span><Check size={16} /> Secure iframe boundary</span><span><Check size={16} /> Responsive height</span><span><Check size={16} /> Property prefill</span><span><Check size={16} /> White-label theme</span></div>
+              <div className="embed-options"><span><Check size={16} /> Responsive width</span><span><Check size={16} /> Property prefill</span><span><Check size={16} /> Brand-name parameter</span><span><Check size={16} /> Website or CRM launch</span></div>
             </div>}
 
             {panel === "brand" && <div className="drawer-body">
-              <h3>White-label appearance</h3><p>LeadCurate is the foundation. A paying client can use their own name and color without changing the territory rules, calculations, or data connector.</p>
+              <h3>White-label appearance</h3><p>The default name is Property Decision Tool. A client can use their own name and color without changing the calculations or data connector.</p>
               <label className="text-field"><span>Brand name</span><input value={brandName} onChange={(event) => setBrandName(event.target.value)} /></label>
               <label className="text-field"><span>Primary color</span><div className="color-input"><input type="color" value={accent} onChange={(event) => setAccent(event.target.value)} /><input value={accent} onChange={(event) => setAccent(event.target.value)} /></div></label>
-              <div className="brand-preview" style={{ borderColor: accent }}><Buildings size={20} weight="fill" /><strong>{brandName || "LeadCurate"}</strong><span>Property Decision Tool</span></div>
+              <div className="brand-preview" style={{ borderColor: accent }}><Buildings size={20} weight="fill" /><strong>{brandName || "Property Decision Tool"}</strong><span>Decision workspace</span></div>
               <button className="primary-button" onClick={saveBrand}><Check size={18} /> Save brand</button>
             </div>}
           </section>
@@ -767,7 +801,7 @@ function OpportunityBrowser({ records, onSelect, onMap, onConnect, onEmbed, onSe
     <section className="opportunity-main">
       <div className="opportunity-heading">
         <div><div className="eyebrow">Territory workspace</div><h2>Start where the work starts</h2><p>Browse the territory, open a category, choose from the map, or launch a known property from a client system. Search is available, but it is never a required first step.</p></div>
-        <span className="territory-badge"><Flag size={15} weight="fill" /> Authorized territory</span>
+        <span className="territory-badge"><Flag size={15} weight="fill" /> Current record set</span>
       </div>
 
       <div className="entry-grid" aria-label="Ways to begin">
@@ -885,14 +919,22 @@ function FieldMap({ records, selected, onSelect, assigned, onAssign }: { records
   const mapNode = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<MapLibreMap | null>(null);
   const markers = useRef<Marker[]>([]);
+  const [recipientRole, setRecipientRole] = useState("Field representative");
+  const [visitGoal, setVisitGoal] = useState("Exterior condition and repair range");
+  const [instructions, setInstructions] = useState("Photograph roof, exterior damage, access points, and street condition. Do not enter the property.");
+  const fieldSubject = `Field brief: ${selected.address}`;
+  const fieldBody = [`Property: ${selected.address}, ${selected.city}, ${selected.state} ${selected.zip}`, `Parcel/APN: ${selected.apn}`, `Recipient role: ${recipientRole}`, `Visit goal: ${visitGoal}`, `Instructions: ${instructions}`, `Record signals: ${selected.signals.join(", ") || "None supplied"}`].join("\n");
 
   useEffect(() => {
     if (!mapNode.current || mapInstance.current) return;
+    const selectedHasCoordinates = Number.isFinite(selected.lat) && Number.isFinite(selected.lng);
+    const firstMappedRecord = records.find((record) => Number.isFinite(record.lat) && Number.isFinite(record.lng));
+    const initialCenter: [number, number] = selectedHasCoordinates ? [selected.lng, selected.lat] : firstMappedRecord ? [firstMappedRecord.lng, firstMappedRecord.lat] : [-98.5, 39.8];
     mapInstance.current = new maplibregl.Map({
       container: mapNode.current,
       style: "https://demotiles.maplibre.org/style.json",
-      center: [selected.lng, selected.lat],
-      zoom: 12.5,
+      center: initialCenter,
+      zoom: selectedHasCoordinates || firstMappedRecord ? 12.5 : 3.5,
       attributionControl: false,
     });
     mapInstance.current.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
@@ -910,19 +952,21 @@ function FieldMap({ records, selected, onSelect, assigned, onAssign }: { records
       node.addEventListener("click", () => onSelect(record.id));
       return new maplibregl.Marker({ element: node }).setLngLat([record.lng, record.lat]).addTo(mapInstance.current!);
     });
-    mapInstance.current.flyTo({ center: [selected.lng, selected.lat], zoom: 13.4, essential: true });
+    if (Number.isFinite(selected.lat) && Number.isFinite(selected.lng)) mapInstance.current.flyTo({ center: [selected.lng, selected.lat], zoom: 13.4, essential: true });
   }, [records, selected.id, selected.lat, selected.lng, onSelect]);
 
   return <div className="field-layout">
     <div className="map-wrap"><div ref={mapNode} className="map-canvas" /><div className="map-label"><MapPin size={17} weight="fill" /> Open-source map active</div></div>
     <aside className="field-card">
       <div className="eyebrow">Field verification</div><h2>{selected.address}</h2><p>{selected.city}, {selected.state} · {selected.signals[0]}</p>
+      {(!Number.isFinite(selected.lat) || !Number.isFinite(selected.lng)) && <div className="field-safe"><Info size={18} /><span>This record did not supply coordinates, so it is not shown as a property marker.</span></div>}
       <div className="field-facts"><span><strong>{selected.sqft.toLocaleString()}</strong> sq ft</span><span><strong>{selected.yearBuilt || "—"}</strong> built</span><span><strong>{selected.beds}/{selected.baths}</strong> bed/bath</span></div>
-      <label className="text-field"><span>Assign to</span><select defaultValue="Jasmine Patel"><option>Jasmine Patel</option><option>Alex Morgan</option><option>Unassigned</option></select></label>
-      <label className="text-field"><span>Visit goal</span><select defaultValue="Exterior condition + repair range"><option>Exterior condition + repair range</option><option>Verify vacancy</option><option>Occupancy check</option><option>Parcel access check</option></select></label>
-      <label className="text-field"><span>Instructions</span><textarea defaultValue="Photograph roof, exterior damage, access points, and street condition. Do not enter the property." /></label>
-      <button className="primary-button" onClick={onAssign}>{assigned ? <Check size={18} /> : <Flag size={18} weight="fill" />}{assigned ? "Field check assigned" : "Assign field check"}</button>
-      <div className="field-safe"><Info size={18} /><span>Reps receive only the information and instructions included in this assignment.</span></div>
+      <label className="text-field"><span>Recipient role</span><select value={recipientRole} onChange={(event) => setRecipientRole(event.target.value)}><option>Field representative</option><option>Acquisitions manager</option><option>Contractor</option><option>Inspector</option></select></label>
+      <label className="text-field"><span>Visit goal</span><select value={visitGoal} onChange={(event) => setVisitGoal(event.target.value)}><option>Exterior condition and repair range</option><option>Verify vacancy indicator</option><option>Occupancy observation</option><option>Parcel access check</option></select></label>
+      <label className="text-field"><span>Instructions</span><textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} /></label>
+      <button className="primary-button" onClick={onAssign}>{assigned ? <Check size={18} /> : <Flag size={18} weight="fill" />}{assigned ? "Field brief prepared" : "Prepare field brief"}</button>
+      {assigned && <a className="secondary-button field-email" href={`mailto:?subject=${encodeURIComponent(fieldSubject)}&body=${encodeURIComponent(fieldBody)}`}><EnvelopeSimple size={18} /> Open email to send brief</a>}
+      <div className="field-safe"><Info size={18} /><span>This creates a real email-ready brief. Saving assignments to a shared team queue requires the client database connector.</span></div>
     </aside>
   </div>;
 }
