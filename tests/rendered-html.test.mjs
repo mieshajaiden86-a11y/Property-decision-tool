@@ -22,8 +22,8 @@ test("server-renders the property decision tool", async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
-  assert.match(html, /<title>Property Decision Tool<\/title>/i);
-  assert.match(html, /A white-label real-estate search, deal analysis, mapping, and field-action tool/i);
+  assert.match(html, /<title>LeadCurate Property Decision Tool<\/title>/i);
+  assert.match(html, /A white-label territory search, property intelligence, deal analysis, mapping, and field-action tool/i);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton|Your site is taking shape/i);
 });
 
@@ -38,7 +38,12 @@ test("ships the calculator, connector, and embed surfaces", async () => {
   assert.match(tool, /Comparable property check/);
   assert.match(tool, /Everything the source provided/);
   assert.match(tool, /rawFields/);
-  assert.match(tool, /Upload CSV/);
+  assert.match(tool, /parseSearchIntent/);
+  assert.match(tool, /matching records/);
+  assert.match(tool, /Optional outside lists/);
+  assert.match(tool, /Start where the work starts/);
+  assert.match(tool, /Browse all opportunities/);
+  assert.match(tool, /Import an outside list/);
   assert.match(tool, /MapLibre \+ open map tiles/);
   assert.match(tool, /Copy embed code/);
   assert.match(embed, /document\.createElement\("iframe"\)/);

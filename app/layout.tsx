@@ -8,8 +8,8 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const lora = Lora({ variable: "--font-lora", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Property Decision Tool",
-  description: "Search a property, test the deal, and choose the next action.",
+  title: "LeadCurate Property Decision Tool",
+  description: "Search curated territory records, compare the market, test the deal, and choose the next action.",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };
 

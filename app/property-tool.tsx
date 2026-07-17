@@ -266,16 +266,80 @@ function distanceMiles(a: PropertyRecord, b: PropertyRecord) {
   return earthRadius * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
+type SearchIntent = {
+  propertyTypes: string[];
+  signals: string[];
+  maxPrice: number | null;
+  minBeds: number | null;
+  minSqft: number | null;
+};
+
+const propertyTypeTerms: Array<[string, string]> = [
+  ["single family", "single family"], ["house", "single family"], ["duplex", "duplex"],
+  ["multifamily", "multifamily"], ["multi family", "multifamily"], ["vacant land", "vacant land"],
+  ["land", "land"], ["commercial", "commercial"], ["mobile home", "mobile home"], ["condo", "condo"],
+];
+
+const signalTerms = ["tax delinquent", "tax lien", "probate", "pre-foreclosure", "pre foreclosure", "vacant", "code violation", "open permit", "absentee owner", "llc owned", "out-of-state owner", "long-term ownership"];
+
+const searchExamples = [
+  "Single family tax delinquent in Fulton County",
+  "Probate properties under $250k",
+  "Vacant land in my territory",
+];
+
+function parseCompactNumber(value: string) {
+  const normalized = value.toLowerCase().replace(/[$,]/g, "");
+  const amount = Number.parseFloat(normalized);
+  if (!Number.isFinite(amount)) return null;
+  if (normalized.endsWith("k")) return amount * 1000;
+  if (normalized.endsWith("m")) return amount * 1000000;
+  return amount;
+}
+
+function parseSearchIntent(value: string): SearchIntent {
+  const text = value.toLowerCase();
+  const propertyTypes = propertyTypeTerms.filter(([term]) => text.includes(term)).map(([, type]) => type);
+  const signals = signalTerms.filter((term) => text.includes(term)).map((term) => term.replace("pre foreclosure", "pre-foreclosure"));
+  const priceMatch = text.match(/(?:under|below|less than|max(?:imum)?)[\s:$]*([\d,.]+\s*[km]?)/i);
+  const bedsMatch = text.match(/(\d+)\s*\+?\s*(?:bed|beds|bedroom|bedrooms)/i);
+  const sqftMatch = text.match(/(?:over|above|at least|min(?:imum)?)\s*([\d,.]+)\s*(?:sq\.?\s*ft|sqft|square feet)/i);
+  return {
+    propertyTypes: [...new Set(propertyTypes)],
+    signals: [...new Set(signals)],
+    maxPrice: priceMatch ? parseCompactNumber(priceMatch[1].replace(/\s/g, "")) : null,
+    minBeds: bedsMatch ? Number(bedsMatch[1]) : null,
+    minSqft: sqftMatch ? numberFrom(sqftMatch[1]) : null,
+  };
+}
+
+function recordMatches(record: PropertyRecord, searchText: string, intent: SearchIntent) {
+  const haystack = [record.address, record.city, record.state, record.zip, record.apn, record.county, record.owner, record.propertyType, ...record.signals, ...Object.keys(record.rawFields ?? {}), ...Object.values(record.rawFields ?? {}).map(String)].join(" ").toLowerCase();
+  const ignored = new Set(["show", "find", "property", "properties", "records", "record", "with", "that", "are", "the", "and", "for", "from", "under", "below", "less", "than", "over", "above", "at", "least", "minimum", "maximum", "max", "in", "near", "within", "mile", "miles"]);
+  const terms = searchText.toLowerCase().replace(/[$,+]/g, " ").split(/\s+/).filter((term) => term.length > 2 && !ignored.has(term) && !/^\d+$/.test(term));
+  const typeMatch = !intent.propertyTypes.length || intent.propertyTypes.some((type) => record.propertyType.toLowerCase().includes(type) || (type === "land" && record.propertyType.toLowerCase().includes("land")));
+  const signalMatch = !intent.signals.length || intent.signals.every((signal) => record.signals.join(" ").toLowerCase().includes(signal));
+  const price = record.askingPrice || record.soldPrice || record.arv;
+  const priceMatch = !intent.maxPrice || (price > 0 && price <= intent.maxPrice);
+  const bedsMatch = !intent.minBeds || record.beds >= intent.minBeds;
+  const sqftMatch = !intent.minSqft || record.sqft >= intent.minSqft;
+  const textMatch = !terms.length || terms.every((term) => haystack.includes(term)) || terms.filter((term) => haystack.includes(term)).length >= Math.max(1, Math.ceil(terms.length * .6));
+  return typeMatch && signalMatch && priceMatch && bedsMatch && sqftMatch && textMatch;
+}
+
 export function PropertyTool() {
   const [records, setRecords] = useState<PropertyRecord[]>(demoProperties);
   const [selectedId, setSelectedId] = useState(demoProperties[0].id);
   const [query, setQuery] = useState("");
   const [searchNotice, setSearchNotice] = useState("Search by address, APN, owner, category, or describe a situation.");
+  const [resultIds, setResultIds] = useState<string[]>([]);
+  const [resultTotal, setResultTotal] = useState(0);
+  const [searching, setSearching] = useState(false);
   const [strategy, setStrategy] = useState<Strategy>("Flip");
   const [advanced, setAdvanced] = useState(false);
-  const [view, setView] = useState<"analyze" | "market" | "map">("analyze");
+  const [view, setView] = useState<"browse" | "analyze" | "market" | "map">("analyze");
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [brandName, setBrandName] = useState("Your Brand");
+  const [brandName, setBrandName] = useState("LeadCurate");
   const [accent, setAccent] = useState("#0f5a45");
   const [assigned, setAssigned] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -301,7 +365,7 @@ export function PropertyTool() {
   useEffect(() => {
     const savedBrand = window.localStorage.getItem("property-tool-brand");
     const savedAccent = window.localStorage.getItem("property-tool-accent");
-    if (savedBrand) setBrandName(savedBrand);
+    if (savedBrand && savedBrand !== "Your Brand") setBrandName(savedBrand);
     if (savedAccent) setAccent(savedAccent);
   }, []);
 
@@ -350,9 +414,9 @@ export function PropertyTool() {
   const verdict = purchase <= results.mao ? "Within your target" : purchase <= results.mao * 1.08 ? "Close — verify the numbers" : "Offer needs work";
 
   async function pullConnectedRecords(searchTerm: string) {
-    const response = await fetch(`/api/connectors/search?q=${encodeURIComponent(searchTerm)}`);
+    const response = await fetch(`/api/connectors/search?q=${encodeURIComponent(searchTerm)}&limit=100`);
     const payload = await response.json();
-    if (!response.ok || !payload.configured) return [];
+    if (!response.ok || !payload.configured) return { records: [] as PropertyRecord[], total: 0 };
     const rows = Array.isArray(payload.records) ? payload.records : [];
     const imported = rows.map((row: Record<string, unknown>, index: number) => sourceToRecord(row, index, "Connected database")).filter((record: PropertyRecord | null): record is PropertyRecord => Boolean(record));
     if (imported.length) {
@@ -361,39 +425,57 @@ export function PropertyTool() {
         return [...imported, ...current.filter((record) => !ids.has(record.id))];
       });
     }
-    return imported;
+    return { records: imported, total: Number(payload.total ?? imported.length) };
+  }
+
+  async function executeSearch(searchText: string) {
+    const clean = searchText.trim();
+    if (!clean) {
+      const ids = records.slice(0, 12).map((record) => record.id);
+      setResultIds(ids);
+      setResultTotal(records.length);
+      setSearchNotice(`${records.length.toLocaleString()} properties are ready to review.`);
+      return;
+    }
+
+    setSearching(true);
+    const intent = parseSearchIntent(clean);
+    const localMatches = records.filter((record) => recordMatches(record, clean, intent));
+    if (localMatches.length) {
+      setResultIds(localMatches.slice(0, 12).map((record) => record.id));
+      setResultTotal(localMatches.length);
+      setSelectedId(localMatches[0].id);
+      setSearchNotice(`${localMatches.length.toLocaleString()} matching records found in loaded lists. Checking the connected territory…`);
+    } else {
+      setResultIds([]);
+      setResultTotal(0);
+      setSearchNotice("Searching the connected LeadCurate territory…");
+    }
+
+    try {
+      const connected = await pullConnectedRecords(clean);
+      if (connected.records.length) {
+        setResultIds(connected.records.slice(0, 12).map((record) => record.id));
+        setResultTotal(connected.total);
+        setSelectedId(connected.records[0].id);
+        setSearchNotice(`${connected.total.toLocaleString()} matching records found in the authorized territory.`);
+      } else if (localMatches.length) {
+        setSearchNotice(`${localMatches.length.toLocaleString()} matching records found in loaded lists. Connect the client database to search the full territory.`);
+      } else {
+        setSearchNotice("No match in loaded lists. Connect the client database or import an outside list to search more records.");
+        setPanel("data");
+      }
+    } catch {
+      setSearchNotice(localMatches.length ? `${localMatches.length.toLocaleString()} matching records found in loaded lists.` : "The database connector is not configured yet. Import a list or connect the client source.");
+      if (!localMatches.length) setPanel("data");
+    } finally {
+      setSearching(false);
+    }
   }
 
   async function runSearch(event?: FormEvent) {
     event?.preventDefault();
-    const terms = query.toLowerCase().split(/\s+/).filter((term) => term.length > 2);
-    if (!terms.length) {
-      setSearchNotice(`${records.length} properties are ready to review.`);
-      return;
-    }
-    const match = records.find((record) => {
-      const haystack = [record.address, record.city, record.state, record.zip, record.apn, record.county, record.owner, ...record.signals].join(" ").toLowerCase();
-      return terms.every((term) => haystack.includes(term)) || terms.some((term) => haystack.includes(term));
-    });
-    if (match) {
-      setSelectedId(match.id);
-      setSearchNotice(`Best match selected from ${records.length} connected records.`);
-    } else {
-      setSearchNotice("Searching the connected property source…");
-      try {
-        const connected = await pullConnectedRecords(query);
-        if (connected.length) {
-          setSelectedId(connected[0].id);
-          setSearchNotice(`${connected.length} connected records loaded with all available source fields.`);
-        } else {
-          setSearchNotice("No local match. Connect a source or import a CSV to search more records.");
-          setPanel("data");
-        }
-      } catch {
-        setSearchNotice("No local match. The database connector is not configured yet.");
-        setPanel("data");
-      }
-    }
+    await executeSearch(query);
   }
 
   function importCsv(event: ChangeEvent<HTMLInputElement>) {
@@ -403,10 +485,12 @@ export function PropertyTool() {
       header: true,
       skipEmptyLines: true,
       complete: ({ data }) => {
-        const imported = data.map((row, index) => sourceToRecord(row, index)).filter((record): record is PropertyRecord => Boolean(record));
+        const imported = data.map((row, index) => sourceToRecord(row, index, "Outside list import")).filter((record): record is PropertyRecord => Boolean(record));
         if (imported.length) {
           setRecords((current) => [...imported, ...current]);
           setSelectedId(imported[0].id);
+          setResultIds(imported.slice(0, 12).map((record) => record.id));
+          setResultTotal(imported.length);
           setSearchNotice(`${imported.length} properties imported and ready to search.`);
           setPanel(null);
         } else {
@@ -421,10 +505,12 @@ export function PropertyTool() {
     setConnectorStatus("Pulling records…");
     try {
       const imported = await pullConnectedRecords(query || selected.apn || selected.address);
-      if (imported.length) {
-        setSelectedId(imported[0].id);
-        setConnectorStatus(`${imported.length} loaded`);
-        setSearchNotice(`${imported.length} database records loaded with complete source fields.`);
+      if (imported.records.length) {
+        setSelectedId(imported.records[0].id);
+        setResultIds(imported.records.slice(0, 12).map((record) => record.id));
+        setResultTotal(imported.total);
+        setConnectorStatus(`${imported.total.toLocaleString()} found`);
+        setSearchNotice(`${imported.total.toLocaleString()} database records found with complete source fields.`);
         setPanel(null);
       } else {
         setConnectorStatus("Ready for server details");
@@ -448,13 +534,17 @@ export function PropertyTool() {
     window.setTimeout(() => setCopied(false), 1800);
   }
 
+  const searchResults = resultIds.map((id) => records.find((record) => record.id === id)).filter((record): record is PropertyRecord => Boolean(record));
+  const sourceCount = new Set(records.map((record) => record.source)).size;
+
   return (
     <div className="tool-shell" style={{ "--accent": accent } as React.CSSProperties}>
       <aside className="rail" aria-label="Tool navigation">
         <div className="brand-mark"><Buildings weight="fill" size={20} /><span>{brandName}</span></div>
         <nav>
-          <button className="rail-link active"><HouseLine size={19} /> Analyze</button>
-          <button className="rail-link" onClick={() => setView("map")}><MapPin size={19} /> Map & field</button>
+          <button className={`rail-link ${view === "browse" ? "active" : ""}`} onClick={() => setView("browse")}><ListMagnifyingGlass size={19} /> Opportunities</button>
+          <button className={`rail-link ${view === "analyze" ? "active" : ""}`} onClick={() => setView("analyze")}><HouseLine size={19} /> Analyze</button>
+          <button className={`rail-link ${view === "map" ? "active" : ""}`} onClick={() => setView("map")}><MapPin size={19} /> Map & field</button>
           <button className="rail-link" onClick={() => setPanel("data")}><Database size={19} /> Connect data</button>
           <button className="rail-link" onClick={() => setPanel("embed")}><Code size={19} /> Embed</button>
         </nav>
@@ -468,16 +558,29 @@ export function PropertyTool() {
         <header className="topbar">
           <form className="search" onSubmit={runSearch}>
             <MagnifyingGlass size={21} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search address, APN, owner, category, or describe a situation…" aria-label="Search properties" />
-            <button type="submit">Search</button>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try: tax delinquent single-family homes in Fulton County under $250k" aria-label="Search properties" />
+            <button type="submit" disabled={searching}>{searching ? <SpinnerGap size={18} className="spin" /> : "Search"}</button>
           </form>
           <button className="icon-button" aria-label="Open settings" onClick={() => setPanel("data")}><SlidersHorizontal size={20} /></button>
           <button className="profile"><UserCircle size={27} /><span>Workspace</span></button>
         </header>
 
-        <div className="notice"><Info size={15} /> {searchNotice}</div>
+        <div className="notice">
+          <Info size={15} /><span>{searchNotice}</span>
+          <div className="dataset-health"><Database size={14} /><strong>{records.length.toLocaleString()}</strong> loaded · {sourceCount} sources · territory protected</div>
+        </div>
 
-        <section className="property-strip">
+        {searchResults.length > 0 && <section className="record-navigator" aria-label="Matching property records">
+          <div className="navigator-head"><div><ListMagnifyingGlass size={19} /><strong>{resultTotal.toLocaleString()} matching records</strong><span>Showing the best {searchResults.length} from loaded and connected sources</span></div><button className="icon-button" onClick={() => setResultIds([])} aria-label="Close search results"><X size={18} /></button></div>
+          <div className="navigator-list">{searchResults.map((record) => <button key={record.id} className={record.id === selected.id ? "active" : ""} onClick={() => { setSelectedId(record.id); setSearchNotice(`Viewing ${record.address} from ${record.source}.`); }}>
+            <span className="navigator-address">{record.address}<small>{record.city}, {record.state} {record.zip} · APN {record.apn}</small></span>
+            <span className="navigator-type">{record.propertyType}<small>{record.signals.slice(0, 2).join(" · ")}</small></span>
+            <strong>{record.askingPrice ? money.format(record.askingPrice) : record.soldPrice ? money.format(record.soldPrice) : "Review"}</strong>
+            <ArrowRight size={16} />
+          </button>)}</div>
+        </section>}
+
+        {view !== "browse" && <><section className="property-strip">
           <div>
             <div className="eyebrow">Selected property</div>
             <h1>{selected.address}, <span>{selected.city}, {selected.state} {selected.zip}</span></h1>
@@ -492,15 +595,18 @@ export function PropertyTool() {
         <div className="signal-row" aria-label="Property signals">
           {selected.signals.map((signal, index) => <span key={signal} className={index < 2 ? "signal hot" : "signal"}>{signal}</span>)}
           <span className="source-note">Confirmed and imported signals stay tied to their source.</span>
-        </div>
+        </div></>}
 
         <div className="view-switch" role="tablist">
+          <button className={view === "browse" ? "active" : ""} onClick={() => setView("browse")}><ListMagnifyingGlass size={17} /> Browse opportunities</button>
           <button className={view === "analyze" ? "active" : ""} onClick={() => setView("analyze")}><Calculator size={17} /> Analyze deal</button>
           <button className={view === "market" ? "active" : ""} onClick={() => setView("market")}><ChartLineUp size={17} /> Market & record</button>
           <button className={view === "map" ? "active" : ""} onClick={() => setView("map")}><MapPin size={17} /> Map & field</button>
         </div>
 
-        {view === "analyze" ? (
+        {view === "browse" ? (
+          <OpportunityBrowser records={records} onSelect={(id) => { setSelectedId(id); setView("analyze"); }} onMap={() => setView("map")} onConnect={() => setPanel("data")} onEmbed={() => setPanel("embed")} onSearch={(example) => { setQuery(example); void executeSearch(example); }} />
+        ) : view === "analyze" ? (
           <div className="analysis-layout">
             <section className="deal-panel">
               <div className="panel-heading">
@@ -582,11 +688,12 @@ export function PropertyTool() {
             </div>
 
             {panel === "data" && <div className="drawer-body">
-              <h3>Bring in complete property data</h3><p>Upload a file or connect one source. Every source column is preserved, searchable, and available in the property record.</p>
+              <h3>Make every client database searchable</h3><p>LeadCurate remains the foundation. Connect the client’s authorized territory, then let them add outside lists without mixing data from another customer.</p>
+              <div className="connection-flow"><span><strong>1</strong> LeadCurate territory</span><ArrowRight size={16} /><span><strong>2</strong> Client database</span><ArrowRight size={16} /><span><strong>3</strong> Optional outside lists</span></div>
               <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={importCsv} />
-              <button className="connect-card featured" onClick={() => fileInput.current?.click()}><span><FileCsv size={25} /></span><div><strong>Upload CSV</strong><small>Address is the only required column. Common fields map automatically.</small></div><UploadSimple size={20} /></button>
-              <button className="connect-card" onClick={testConnector}><span><Database size={25} /></span><div><strong>LeadCurate or client database</strong><small>Pull matching properties, complete source fields, and nearby records for comparisons.</small></div><em>{connectorStatus}</em></button>
-              <div className="connector-note"><Info size={18} /><span>The connector reads <code>LEADCURATE_API_URL</code> and <code>LEADCURATE_API_KEY</code> on the server. A client database can use the same adapter.</span></div>
+              <button className="connect-card featured" onClick={testConnector}><span><Database size={25} /></span><div><strong>Search the connected territory</strong><small>Pull matching LeadCurate and client records with complete source fields.</small></div><em>{connectorStatus}</em></button>
+              <button className="connect-card" onClick={() => fileInput.current?.click()}><span><FileCsv size={25} /></span><div><strong>Import an outside list</strong><small>Address is the only required column. Common fields map automatically and unfamiliar columns stay attached.</small></div><UploadSimple size={20} /></button>
+              <div className="connector-note"><Info size={18} /><span>Database credentials stay on the server. Search is restricted to the configured customer territory; uploaded lists remain labeled by source.</span></div>
             </div>}
 
             {panel === "map" && <div className="drawer-body">
@@ -611,10 +718,10 @@ export function PropertyTool() {
             </div>}
 
             {panel === "brand" && <div className="drawer-body">
-              <h3>White-label appearance</h3><p>These settings change the shell without changing the calculator or data connector.</p>
+              <h3>White-label appearance</h3><p>LeadCurate is the foundation. A paying client can use their own name and color without changing the territory rules, calculations, or data connector.</p>
               <label className="text-field"><span>Brand name</span><input value={brandName} onChange={(event) => setBrandName(event.target.value)} /></label>
               <label className="text-field"><span>Primary color</span><div className="color-input"><input type="color" value={accent} onChange={(event) => setAccent(event.target.value)} /><input value={accent} onChange={(event) => setAccent(event.target.value)} /></div></label>
-              <div className="brand-preview" style={{ borderColor: accent }}><Buildings size={20} weight="fill" /><strong>{brandName || "Your Brand"}</strong><span>Property Decision Tool</span></div>
+              <div className="brand-preview" style={{ borderColor: accent }}><Buildings size={20} weight="fill" /><strong>{brandName || "LeadCurate"}</strong><span>Property Decision Tool</span></div>
               <button className="primary-button" onClick={saveBrand}><Check size={18} /> Save brand</button>
             </div>}
           </section>
@@ -622,6 +729,92 @@ export function PropertyTool() {
       )}
     </div>
   );
+}
+
+function OpportunityBrowser({ records, onSelect, onMap, onConnect, onEmbed, onSearch }: {
+  records: PropertyRecord[];
+  onSelect: (id: string) => void;
+  onMap: () => void;
+  onConnect: () => void;
+  onEmbed: () => void;
+  onSearch: (value: string) => void;
+}) {
+  const [propertyType, setPropertyType] = useState("All property types");
+  const [signal, setSignal] = useState("All opportunity signals");
+  const [source, setSource] = useState("All sources");
+
+  const propertyTypes = useMemo(() => [...new Set(records.map((record) => record.propertyType).filter(Boolean))].sort(), [records]);
+  const sources = useMemo(() => [...new Set(records.map((record) => record.source).filter(Boolean))].sort(), [records]);
+  const signalCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    records.forEach((record) => record.signals.forEach((item) => counts.set(item, (counts.get(item) ?? 0) + 1)));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [records]);
+  const filtered = useMemo(() => records.filter((record) => {
+    const typeMatch = propertyType === "All property types" || record.propertyType === propertyType;
+    const signalMatch = signal === "All opportunity signals" || record.signals.includes(signal);
+    const sourceMatch = source === "All sources" || record.source === source;
+    return typeMatch && signalMatch && sourceMatch;
+  }), [propertyType, records, signal, source]);
+
+  function clearFilters() {
+    setPropertyType("All property types");
+    setSignal("All opportunity signals");
+    setSource("All sources");
+  }
+
+  return <div className="opportunity-layout">
+    <section className="opportunity-main">
+      <div className="opportunity-heading">
+        <div><div className="eyebrow">Territory workspace</div><h2>Start where the work starts</h2><p>Browse the territory, open a category, choose from the map, or launch a known property from a client system. Search is available, but it is never a required first step.</p></div>
+        <span className="territory-badge"><Flag size={15} weight="fill" /> Authorized territory</span>
+      </div>
+
+      <div className="entry-grid" aria-label="Ways to begin">
+        <button className="entry-card active" onClick={clearFilters}><ListMagnifyingGlass size={22} /><span><strong>Browse all opportunities</strong><small>Work through the territory by category, source, or property type.</small></span><ArrowRight size={17} /></button>
+        <button className="entry-card" onClick={onMap}><MapPin size={22} /><span><strong>Choose from the map</strong><small>Start with location and nearby property activity.</small></span><ArrowRight size={17} /></button>
+        <button className="entry-card" onClick={onConnect}><CloudArrowUp size={22} /><span><strong>Connect or add a list</strong><small>Use the client database or keep an outside list clearly labeled.</small></span><ArrowRight size={17} /></button>
+        <button className="entry-card" onClick={onEmbed}><Code size={22} /><span><strong>Launch from CRM or website</strong><small>Open the tool with the current property already selected.</small></span><ArrowRight size={17} /></button>
+      </div>
+
+      <div className="category-section">
+        <div className="section-label"><span>Opportunity categories</span><small>One property can appear in more than one category</small></div>
+        <div className="category-grid">
+          <button className={signal === "All opportunity signals" ? "active" : ""} onClick={() => setSignal("All opportunity signals")}><strong>{records.length}</strong><span>All records</span></button>
+          {signalCounts.slice(0, 7).map(([item, count]) => <button key={item} className={signal === item ? "active" : ""} onClick={() => setSignal(item)}><strong>{count}</strong><span>{item}</span></button>)}
+        </div>
+      </div>
+
+      <div className="browser-toolbar">
+        <label><span>Property type</span><select value={propertyType} onChange={(event) => setPropertyType(event.target.value)}><option>All property types</option>{propertyTypes.map((item) => <option key={item}>{item}</option>)}</select></label>
+        <label><span>Opportunity signal</span><select value={signal} onChange={(event) => setSignal(event.target.value)}><option>All opportunity signals</option>{signalCounts.map(([item]) => <option key={item}>{item}</option>)}</select></label>
+        <label><span>Data source</span><select value={source} onChange={(event) => setSource(event.target.value)}><option>All sources</option>{sources.map((item) => <option key={item}>{item}</option>)}</select></label>
+        <div className="filtered-count"><strong>{filtered.length.toLocaleString()}</strong><span>loaded matches</span></div>
+      </div>
+
+      <div className="opportunity-table-wrap">
+        <table className="opportunity-table">
+          <thead><tr><th>Property</th><th>Opportunity</th><th>Owner / source</th><th>Value</th><th /></tr></thead>
+          <tbody>{filtered.map((record) => <tr key={record.id}>
+            <td><strong>{record.address}</strong><small>{record.city}, {record.state} {record.zip} · APN {record.apn}</small></td>
+            <td><strong>{record.propertyType}</strong><small>{record.signals.slice(0, 3).join(" · ") || "No signal supplied"}</small></td>
+            <td><strong>{record.owner || "Owner not provided"}</strong><small>{record.source}</small></td>
+            <td><strong>{record.askingPrice ? money.format(record.askingPrice) : record.arv ? money.format(record.arv) : "Review"}</strong><small>{record.refreshed}</small></td>
+            <td><button onClick={() => onSelect(record.id)}>Open <ArrowRight size={14} /></button></td>
+          </tr>)}</tbody>
+        </table>
+        {!filtered.length && <div className="empty-opportunities"><ListMagnifyingGlass size={27} /><strong>No loaded records match these filters</strong><span>Clear the filters or connect the customer territory to search the full database.</span><button onClick={clearFilters}>Clear filters</button></div>}
+      </div>
+    </section>
+
+    <aside className="opportunity-aside">
+      <div className="eyebrow">Optional shortcut</div><h3>Describe the focus</h3><p>When a client knows what they want, plain language can narrow the same territory records without replacing the browse, map, or direct-launch paths.</p>
+      <div className="search-examples"><span>Examples</span>{searchExamples.map((example) => <button key={example} onClick={() => onSearch(example)}>{example}</button>)}</div>
+      <div className="entry-note"><Database size={20} /><div><strong>The database stays underneath</strong><span>Addresses, names, parcel numbers, source fields, and signals appear when the selected property record contains them.</span></div></div>
+      <div className="entry-note"><LinkSimple size={20} /><div><strong>Direct property launch</strong><span>A client CRM button or secure link can pass a property ID, parcel number, or address and open that record directly.</span></div></div>
+      <div className="entry-note"><NavigationArrow size={20} /><div><strong>Office to field</strong><span>A selected opportunity can move into the existing map and field-check workflow.</span></div></div>
+    </aside>
+  </div>;
 }
 
 function MoneyField({ label, value, onChange, hint }: { label: string; value: number; onChange: (value: number) => void; hint: string }) {
