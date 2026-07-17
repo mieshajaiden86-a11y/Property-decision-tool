@@ -7,6 +7,11 @@ export const metadata: Metadata = {
     "A white-label territory search, property intelligence, deal analysis, mapping, and field-action tool.",
 };
 
-export default function Home() {
-  return <PropertyTool />;
+type HomeProps = {
+  searchParams: Promise<{ embed?: string; brand?: string; accent?: string }>;
+};
+
+export default async function Home({ searchParams }: HomeProps) {
+  const params = await searchParams;
+  return <PropertyTool embedded={params.embed === "1"} initialBrand={params.brand} initialAccent={params.accent} />;
 }

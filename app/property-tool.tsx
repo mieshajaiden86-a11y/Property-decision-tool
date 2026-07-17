@@ -203,6 +203,34 @@ const demoProperties: PropertyRecord[] = [
   },
 ];
 
+const calculatorRecord: PropertyRecord = {
+  id: "embedded-calculator",
+  address: "Your property inputs",
+  city: "",
+  state: "",
+  zip: "",
+  apn: "",
+  county: "",
+  owner: "",
+  propertyType: "",
+  beds: 0,
+  baths: 0,
+  sqft: 0,
+  yearBuilt: 0,
+  lat: Number.NaN,
+  lng: Number.NaN,
+  askingPrice: 0,
+  arv: 0,
+  repairs: 0,
+  rent: 0,
+  soldPrice: 0,
+  saleDate: "",
+  signals: [],
+  source: "Visitor-entered assumptions",
+  refreshed: "Not connected to property data",
+  rawFields: {},
+};
+
 const money = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -327,9 +355,16 @@ function recordMatches(record: PropertyRecord, searchText: string, intent: Searc
   return typeMatch && signalMatch && priceMatch && bedsMatch && sqftMatch && textMatch;
 }
 
-export function PropertyTool() {
-  const [records, setRecords] = useState<PropertyRecord[]>(demoProperties);
-  const [selectedId, setSelectedId] = useState(demoProperties[0].id);
+type PropertyToolProps = {
+  embedded?: boolean;
+  initialBrand?: string;
+  initialAccent?: string;
+};
+
+export function PropertyTool({ embedded = false, initialBrand, initialAccent }: PropertyToolProps) {
+  const initialRecords = embedded ? [calculatorRecord] : demoProperties;
+  const [records, setRecords] = useState<PropertyRecord[]>(initialRecords);
+  const [selectedId, setSelectedId] = useState(initialRecords[0].id);
   const [query, setQuery] = useState("");
   const [searchNotice, setSearchNotice] = useState("Search by address, APN, owner, category, or describe a situation.");
   const [resultIds, setResultIds] = useState<string[]>([]);
@@ -339,8 +374,8 @@ export function PropertyTool() {
   const [advanced, setAdvanced] = useState(false);
   const [view, setView] = useState<"browse" | "analyze" | "market" | "map">("analyze");
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [brandName, setBrandName] = useState("Property Decision Tool");
-  const [accent, setAccent] = useState("#0f5a45");
+  const [brandName, setBrandName] = useState(initialBrand || (embedded ? "Deal Decision Tool" : "Property Decision Tool"));
+  const [accent, setAccent] = useState(initialAccent || "#0f5a45");
   const [assigned, setAssigned] = useState(false);
   const [copied, setCopied] = useState(false);
   const [connectorStatus, setConnectorStatus] = useState("Not configured");
@@ -350,11 +385,11 @@ export function PropertyTool() {
   const [arv, setArv] = useState(selected.arv);
   const [purchase, setPurchase] = useState(selected.askingPrice);
   const [repairs, setRepairs] = useState(selected.repairs);
-  const [holdingMonths, setHoldingMonths] = useState(6);
-  const [monthlyHolding, setMonthlyHolding] = useState(1450);
-  const [sellingPct, setSellingPct] = useState(8);
-  const [closingPct, setClosingPct] = useState(2.5);
-  const [targetProfit, setTargetProfit] = useState(42000);
+  const [holdingMonths, setHoldingMonths] = useState(embedded ? 0 : 6);
+  const [monthlyHolding, setMonthlyHolding] = useState(embedded ? 0 : 1450);
+  const [sellingPct, setSellingPct] = useState(embedded ? 0 : 8);
+  const [closingPct, setClosingPct] = useState(embedded ? 0 : 2.5);
+  const [targetProfit, setTargetProfit] = useState(embedded ? 0 : 42000);
   const [downPaymentPct, setDownPaymentPct] = useState(20);
   const [monthlyRent, setMonthlyRent] = useState(selected.rent);
   const [monthlyFinancing, setMonthlyFinancing] = useState(0);
@@ -362,26 +397,27 @@ export function PropertyTool() {
   const [refinanceLtv, setRefinanceLtv] = useState(75);
 
   useEffect(() => {
-    setArv(selected.arv || 300000);
+    setArv(selected.arv || (embedded ? 0 : 300000));
     setPurchase(selected.askingPrice || 0);
     setRepairs(selected.repairs || 0);
     setMonthlyRent(selected.rent || 0);
     setAssigned(false);
-  }, [selected.id, selected.arv, selected.askingPrice, selected.repairs, selected.rent]);
+  }, [embedded, selected.id, selected.arv, selected.askingPrice, selected.repairs, selected.rent]);
 
   useEffect(() => {
+    if (embedded) return;
     const savedBrand = window.localStorage.getItem("property-tool-brand-v2");
     const savedAccent = window.localStorage.getItem("property-tool-accent");
     if (savedBrand && savedBrand !== "Your Brand") setBrandName(savedBrand);
     if (savedAccent) setAccent(savedAccent);
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const requestedBrand = params.get("brand");
     const requestedProperty = params.get("property");
     if (requestedBrand) setBrandName(requestedBrand);
-    if (!requestedProperty) return;
+    if (embedded || !requestedProperty) return;
     const loaded = records.find((record) => record.id === requestedProperty || record.apn === requestedProperty || record.address.toLowerCase() === requestedProperty.toLowerCase());
     if (loaded) {
       setSelectedId(loaded.id);
@@ -396,7 +432,7 @@ export function PropertyTool() {
     }).catch(() => undefined);
     // The URL is read once so an embedded property remains stable during use.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [embedded]);
 
   const results = useMemo(() => {
     const sellingCosts = arv * (sellingPct / 100);
@@ -440,7 +476,8 @@ export function PropertyTool() {
     return { low: lowRate * selected.sqft, high: highRate * selected.sqft, midpoint: averagePpsf * selected.sqft, averagePpsf };
   }, [comparables, selected.sqft]);
 
-  const verdict = purchase <= results.mao ? "Within your target" : purchase <= results.mao * 1.08 ? "Close — verify the numbers" : "Offer needs work";
+  const hasCoreInputs = arv > 0 && purchase > 0;
+  const verdict = !hasCoreInputs ? "Enter the deal inputs" : purchase <= results.mao ? "Within your target" : purchase <= results.mao * 1.08 ? "Close — verify the numbers" : "Offer needs work";
 
   async function pullConnectedRecords(searchTerm: string) {
     const response = await fetch(`/api/connectors/search?q=${encodeURIComponent(searchTerm)}&limit=100`);
@@ -555,7 +592,7 @@ export function PropertyTool() {
     setPanel(null);
   }
 
-  const embedCode = `<div id="property-decision-tool"></div>\n<script src="${typeof window === "undefined" ? "https://your-domain.com" : window.location.origin}/embed.js" data-target="property-decision-tool" data-property="${selected.id}" data-brand="${brandName}"></script>`;
+  const embedCode = `<div id="property-decision-tool"></div>\n<script src="${typeof window === "undefined" ? "https://your-domain.com" : window.location.origin}/embed.js" data-target="property-decision-tool" data-brand="${brandName}"></script>`;
 
   async function copyEmbed() {
     await navigator.clipboard.writeText(embedCode);
@@ -567,8 +604,8 @@ export function PropertyTool() {
   const sourceCount = new Set(records.map((record) => record.source)).size;
 
   return (
-    <div className="tool-shell" style={{ "--accent": accent } as React.CSSProperties}>
-      <aside className="rail" aria-label="Tool navigation">
+    <div className={`tool-shell ${embedded ? "embedded-tool-shell" : ""}`} style={{ "--accent": accent } as React.CSSProperties}>
+      {!embedded && <aside className="rail" aria-label="Tool navigation">
         <div className="brand-mark"><Buildings weight="fill" size={20} /><span>{brandName}</span></div>
         <nav>
           <button className={`rail-link ${view === "browse" ? "active" : ""}`} onClick={() => setView("browse")}><ListMagnifyingGlass size={19} /> Opportunities</button>
@@ -581,10 +618,11 @@ export function PropertyTool() {
           <button className="rail-link" onClick={() => setPanel("brand")}><PaintBrush size={19} /> White label</button>
           <button className="rail-link" onClick={() => setPanel("map")}><GearSix size={19} /> Settings</button>
         </div>
-      </aside>
+      </aside>}
 
       <main className="workspace">
         <header className="topbar">
+          {embedded ? <div className="embed-topbar"><div className="embed-brand"><Buildings weight="fill" size={20} /><span>{brandName}</span></div><p>Run your own numbers before making an offer.</p></div> : <>
           <form className="search" onSubmit={runSearch}>
             <MagnifyingGlass size={21} />
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try: tax delinquent single-family homes in Fulton County under $250k" aria-label="Search properties" />
@@ -592,9 +630,10 @@ export function PropertyTool() {
           </form>
           <button className="icon-button" aria-label="Open settings" onClick={() => setPanel("data")}><SlidersHorizontal size={20} /></button>
           <div className="profile"><UserCircle size={27} /><span>Workspace</span></div>
+          </>}
         </header>
 
-        <div className="notice">
+        {!embedded && <><div className="notice">
           <Info size={15} /><span>{searchNotice}</span>
           <div className="dataset-health"><Database size={14} /><strong>{records.length.toLocaleString()}</strong> loaded · {sourceCount} sources · current workspace</div>
         </div>
@@ -624,13 +663,13 @@ export function PropertyTool() {
         <div className="signal-row" aria-label="Property signals">
           {selected.signals.map((signal, index) => <span key={signal} className={index < 2 ? "signal hot" : "signal"}>{signal}</span>)}
           <span className="source-note">Source and imported signals stay tied to the record that supplied them.</span>
-        </div></>}
+        </div></>}</>}
 
         <div className="view-switch" role="tablist">
-          <button className={view === "browse" ? "active" : ""} onClick={() => setView("browse")}><ListMagnifyingGlass size={17} /> Browse opportunities</button>
+          {!embedded && <button className={view === "browse" ? "active" : ""} onClick={() => setView("browse")}><ListMagnifyingGlass size={17} /> Browse opportunities</button>}
           <button className={view === "analyze" ? "active" : ""} onClick={() => setView("analyze")}><Calculator size={17} /> Analyze deal</button>
-          <button className={view === "market" ? "active" : ""} onClick={() => setView("market")}><ChartLineUp size={17} /> Market & record</button>
-          <button className={view === "map" ? "active" : ""} onClick={() => setView("map")}><MapPin size={17} /> Map & field</button>
+          {!embedded && <><button className={view === "market" ? "active" : ""} onClick={() => setView("market")}><ChartLineUp size={17} /> Market & record</button>
+          <button className={view === "map" ? "active" : ""} onClick={() => setView("map")}><MapPin size={17} /> Map & field</button></>}
         </div>
 
         {view === "browse" ? (
@@ -639,7 +678,7 @@ export function PropertyTool() {
           <div className="analysis-layout">
             <section className="deal-panel">
               <div className="panel-heading">
-                <div><div className="eyebrow">Deal calculator</div><h2>Test the opportunity</h2></div>
+                <div><div className="eyebrow">Deal calculator</div><h2>Test the opportunity</h2>{embedded && <p className="calculator-intro">Start with verified deal assumptions. This public view does not load property or owner records.</p>}</div>
                 <div className="mode-toggle"><button className={!advanced ? "active" : ""} onClick={() => setAdvanced(false)}>Basic</button><button className={advanced ? "active" : ""} onClick={() => setAdvanced(true)}>Advanced</button></div>
               </div>
 
@@ -671,7 +710,7 @@ export function PropertyTool() {
             </section>
 
             <aside className="decision-panel">
-              <div className={`verdict ${purchase <= results.mao ? "good" : "caution"}`}><span>{purchase <= results.mao ? <Check size={18} weight="bold" /> : <Warning size={18} weight="fill" />}</span>{verdict}</div>
+              <div className={`verdict ${hasCoreInputs && purchase <= results.mao ? "good" : "caution"}`}><span>{hasCoreInputs && purchase <= results.mao ? <Check size={18} weight="bold" /> : <Warning size={18} weight="fill" />}</span>{verdict}</div>
               {strategy === "Flip" && <>
                 <Result label="Maximum allowable offer" value={money.format(results.mao)} primary />
                 <div className="result-pair"><Result label="Projected profit" value={money.format(results.profit)} /><Result label="Cash-on-cash ROI" value={`${results.roi.toFixed(1)}%`} /></div>
@@ -692,16 +731,16 @@ export function PropertyTool() {
 
               <div className="direction-box">
                 <div className="eyebrow">What the current inputs show</div>
-                <h3>{purchase <= results.mao ? "The purchase price is within the calculated MAO." : `The purchase price is ${money.format(purchase - results.mao)} above the calculated MAO.`}</h3>
+                <h3>{!hasCoreInputs ? "Enter an expected resale value and purchase price to see a usable deal range." : purchase <= results.mao ? "The purchase price is within the calculated MAO." : `The purchase price is ${money.format(purchase - results.mao)} above the calculated MAO.`}</h3>
                 <ul>
                   <li>{comparables.length ? `${comparables.length} qualifying sold records are available in the market view.` : "No qualifying sold records are loaded for a comparable-value check."}</li>
                   <li>The repair amount used in this calculation is {money.format(repairs)}.</li>
                   <li>{selected.signals.length ? `This record includes: ${selected.signals.join(", ")}. Review the attached source fields for support.` : "No opportunity signals were supplied with this record."}</li>
                 </ul>
               </div>
-              <button className="primary-button" onClick={() => setView("map")}><NavigationArrow size={18} weight="fill" /> Prepare field brief</button>
+              {!embedded && <button className="primary-button" onClick={() => setView("map")}><NavigationArrow size={18} weight="fill" /> Prepare field brief</button>}
               <button className="secondary-button full" onClick={() => window.print()}><Printer size={18} /> Print decision report</button>
-              <p className="disclaimer">Decision support only. Verify source records, title, value, condition, and applicable laws.</p>
+              <p className="disclaimer">{embedded ? "Calculator only. Results use the assumptions entered here and are not a property valuation, offer, or financial advice." : "Decision support only. Verify source records, title, value, condition, and applicable laws."}</p>
             </aside>
           </div>
         ) : view === "market" ? (
@@ -711,7 +750,7 @@ export function PropertyTool() {
         )}
       </main>
 
-      {panel && (
+      {!embedded && panel && (
         <div className="modal-backdrop" onMouseDown={() => setPanel(null)}>
           <section className="connect-drawer" onMouseDown={(event) => event.stopPropagation()} aria-modal="true" role="dialog">
             <div className="drawer-head"><div><div className="eyebrow">Make it yours</div><h2>Connect & embed</h2></div><button className="icon-button" onClick={() => setPanel(null)} aria-label="Close"><X size={21} /></button></div>

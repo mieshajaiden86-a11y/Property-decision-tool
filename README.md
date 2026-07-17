@@ -14,7 +14,7 @@ This repository contains a working product, not a static mockup. It runs with in
 - Display mapped records with supplied coordinates using MapLibre
 - Print decision reports and open prefilled email summaries
 - Prepare and email field briefs
-- Embed the tool in a website or launch a property from a CRM
+- Embed a calculator-only visitor view in a website; owner controls and demo records are not rendered in that view
 - Change the local product name and accent color for white-label demonstrations
 
 See [HANDOFF.md](HANDOFF.md) for the complete product, data, integration, deployment, and security handoff.
@@ -60,3 +60,7 @@ Secrets must remain in environment settings and must never be committed.
 [https://property-decision-tool.mimiderrick.chatgpt.site](https://property-decision-tool.mimiderrick.chatgpt.site)
 
 The live product is currently public. Review the access and role plan in `HANDOFF.md` before onboarding paying customers.
+
+## Website embed behavior
+
+`public/embed.js` now opens a calculator-only visitor view by default. It accepts `data-brand` and `data-accent`, but it does not expose the opportunity browser, owner fields, CSV imports, connector controls, white-label settings, or field-email controls. A `data-property` value is reserved for a future signed, server-authorized share flow; it is not treated as permission to expose a record.
