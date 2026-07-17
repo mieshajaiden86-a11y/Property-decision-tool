@@ -2,6 +2,7 @@
 
 import {
   ArrowRight,
+  ChartLineUp,
   Buildings,
   Calculator,
   Check,
@@ -56,9 +57,12 @@ type PropertyRecord = {
   arv: number;
   repairs: number;
   rent: number;
+  soldPrice: number;
+  saleDate: string;
   signals: string[];
   source: string;
   refreshed: string;
+  rawFields: Record<string, unknown>;
 };
 
 const demoProperties: PropertyRecord[] = [
@@ -82,9 +86,12 @@ const demoProperties: PropertyRecord[] = [
     arv: 342000,
     repairs: 58500,
     rent: 2450,
+    soldPrice: 0,
+    saleDate: "",
     signals: ["Tax delinquent", "Probate", "Open permit", "Absentee owner"],
     source: "LeadCurate sample feed",
     refreshed: "Today, 8:42 AM",
+    rawFields: { "Tax status": "Delinquent", "Probate case": "PR-2026-1842", "Permit status": "Open", "Owner mailing state": "FL" },
   },
   {
     id: "atl-1979",
@@ -106,9 +113,12 @@ const demoProperties: PropertyRecord[] = [
     arv: 365000,
     repairs: 42000,
     rent: 2600,
+    soldPrice: 336000,
+    saleDate: "2026-05-18",
     signals: ["Vacant", "Code violation", "LLC owned"],
     source: "CSV import",
     refreshed: "Yesterday",
+    rawFields: { "Sale type": "Arms length", "Days on market": 18, "Condition": "Renovated" },
   },
   {
     id: "atl-1627",
@@ -130,9 +140,66 @@ const demoProperties: PropertyRecord[] = [
     arv: 405000,
     repairs: 67000,
     rent: 3400,
+    soldPrice: 389000,
+    saleDate: "2026-03-27",
     signals: ["Out-of-state owner", "Long-term ownership"],
     source: "Client database",
     refreshed: "Jul 15, 2026",
+    rawFields: { "Sale type": "Arms length", "Days on market": 24, "Condition": "Updated" },
+  },
+  {
+    id: "atl-1835",
+    address: "1835 Mary George Ave NW",
+    city: "Atlanta",
+    state: "GA",
+    zip: "30318",
+    apn: "17 019100060210",
+    county: "Fulton County",
+    owner: "Harbor Street Homes LLC",
+    propertyType: "Single family",
+    beds: 3,
+    baths: 2,
+    sqft: 1410,
+    yearBuilt: 1957,
+    lat: 33.8039,
+    lng: -84.4452,
+    askingPrice: 0,
+    arv: 354000,
+    repairs: 0,
+    rent: 2525,
+    soldPrice: 349000,
+    saleDate: "2026-06-06",
+    signals: ["Recent sale", "Renovated"],
+    source: "County sales sample",
+    refreshed: "Jul 14, 2026",
+    rawFields: { "Sale type": "Arms length", "Days on market": 12, "Condition": "Renovated" },
+  },
+  {
+    id: "atl-1764",
+    address: "1764 Defoor Ave NW",
+    city: "Atlanta",
+    state: "GA",
+    zip: "30318",
+    apn: "17 019100050492",
+    county: "Fulton County",
+    owner: "Crestline Residential Inc",
+    propertyType: "Single family",
+    beds: 3,
+    baths: 2,
+    sqft: 1296,
+    yearBuilt: 1952,
+    lat: 33.8014,
+    lng: -84.4375,
+    askingPrice: 0,
+    arv: 331000,
+    repairs: 0,
+    rent: 2380,
+    soldPrice: 326500,
+    saleDate: "2026-04-11",
+    signals: ["Recent sale"],
+    source: "County sales sample",
+    refreshed: "Jul 14, 2026",
+    rawFields: { "Sale type": "Arms length", "Days on market": 31, "Condition": "Average" },
   },
 ];
 
@@ -153,7 +220,7 @@ const readFirst = (row: Record<string, unknown>, names: string[]) => {
   return found ? row[found] : undefined;
 };
 
-function csvToRecord(row: Record<string, unknown>, index: number): PropertyRecord | null {
+function sourceToRecord(row: Record<string, unknown>, index: number, source = "CSV import"): PropertyRecord | null {
   const address = String(readFirst(row, ["address", "property address", "street", "site address"]) ?? "").trim();
   if (!address) return null;
   const city = String(readFirst(row, ["city", "municipality"]) ?? "").trim();
@@ -161,7 +228,7 @@ function csvToRecord(row: Record<string, unknown>, index: number): PropertyRecor
   const zip = String(readFirst(row, ["zip", "zipcode", "postal code"]) ?? "").trim();
   const signalText = String(readFirst(row, ["signals", "signal", "category", "tags", "lead category"]) ?? "Imported");
   return {
-    id: `import-${Date.now()}-${index}`,
+    id: String(readFirst(row, ["id", "record id", "property id"]) ?? `import-${Date.now()}-${index}`),
     address,
     city,
     state,
@@ -180,10 +247,23 @@ function csvToRecord(row: Record<string, unknown>, index: number): PropertyRecor
     arv: numberFrom(readFirst(row, ["arv", "after repair value", "estimated value"])),
     repairs: numberFrom(readFirst(row, ["repairs", "repair cost", "rehab"])),
     rent: numberFrom(readFirst(row, ["rent", "monthly rent"])),
+    soldPrice: numberFrom(readFirst(row, ["sold price", "sale price", "last sale price", "closed price"])),
+    saleDate: String(readFirst(row, ["sale date", "sold date", "close date", "last sale date"]) ?? ""),
     signals: signalText.split(/[|;,]/).map((item) => item.trim()).filter(Boolean),
-    source: "CSV import",
-    refreshed: "Just imported",
+    source,
+    refreshed: String(readFirst(row, ["refreshed", "updated", "last verified", "last updated"]) ?? "Just imported"),
+    rawFields: row,
   };
+}
+
+const radians = (value: number) => value * Math.PI / 180;
+
+function distanceMiles(a: PropertyRecord, b: PropertyRecord) {
+  const earthRadius = 3958.8;
+  const latDelta = radians(b.lat - a.lat);
+  const lngDelta = radians(b.lng - a.lng);
+  const value = Math.sin(latDelta / 2) ** 2 + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(lngDelta / 2) ** 2;
+  return earthRadius * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
 export function PropertyTool() {
@@ -193,7 +273,7 @@ export function PropertyTool() {
   const [searchNotice, setSearchNotice] = useState("Search by address, APN, owner, category, or describe a situation.");
   const [strategy, setStrategy] = useState<Strategy>("Flip");
   const [advanced, setAdvanced] = useState(false);
-  const [view, setView] = useState<"analyze" | "map">("analyze");
+  const [view, setView] = useState<"analyze" | "market" | "map">("analyze");
   const [panel, setPanel] = useState<Panel | null>(null);
   const [brandName, setBrandName] = useState("Your Brand");
   const [accent, setAccent] = useState("#0f5a45");
@@ -241,9 +321,50 @@ export function PropertyTool() {
     return { sellingCosts, holdingCosts, closingCosts, projectCost, profit, mao, cashNeeded, roi, monthlyCashFlow, wholesaleFee, refinance, cashLeft };
   }, [arv, sellingPct, holdingMonths, monthlyHolding, purchase, repairs, targetProfit, downPaymentPct, selected.rent]);
 
+  const comparables = useMemo(() => records
+    .filter((record) => record.id !== selected.id && record.sqft > 0 && (record.soldPrice > 0 || record.arv > 0))
+    .map((record) => {
+      const distance = distanceMiles(selected, record);
+      const value = record.soldPrice || record.arv;
+      const similarity =
+        (record.zip === selected.zip ? 35 : record.city === selected.city ? 20 : 0) +
+        (record.propertyType.toLowerCase() === selected.propertyType.toLowerCase() ? 25 : 0) +
+        Math.max(0, 20 - Math.abs(record.sqft - selected.sqft) / 40) +
+        Math.max(0, 10 - Math.abs(record.beds - selected.beds) * 4) +
+        Math.max(0, 10 - distance * 5);
+      return { record, distance, value, pricePerSqft: value / record.sqft, similarity };
+    })
+    .filter((comp) => comp.distance <= 10)
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, 6), [records, selected]);
+
+  const compGuidance = useMemo(() => {
+    if (!comparables.length || !selected.sqft) return { low: 0, high: 0, midpoint: 0, averagePpsf: 0 };
+    const rates = comparables.map((comp) => comp.pricePerSqft).sort((a, b) => a - b);
+    const averagePpsf = rates.reduce((sum, rate) => sum + rate, 0) / rates.length;
+    const lowRate = rates[Math.max(0, Math.floor(rates.length * 0.2))];
+    const highRate = rates[Math.min(rates.length - 1, Math.ceil(rates.length * 0.8) - 1)];
+    return { low: lowRate * selected.sqft, high: highRate * selected.sqft, midpoint: averagePpsf * selected.sqft, averagePpsf };
+  }, [comparables, selected.sqft]);
+
   const verdict = purchase <= results.mao ? "Within your target" : purchase <= results.mao * 1.08 ? "Close — verify the numbers" : "Offer needs work";
 
-  function runSearch(event?: FormEvent) {
+  async function pullConnectedRecords(searchTerm: string) {
+    const response = await fetch(`/api/connectors/search?q=${encodeURIComponent(searchTerm)}`);
+    const payload = await response.json();
+    if (!response.ok || !payload.configured) return [];
+    const rows = Array.isArray(payload.records) ? payload.records : [];
+    const imported = rows.map((row: Record<string, unknown>, index: number) => sourceToRecord(row, index, "Connected database")).filter((record: PropertyRecord | null): record is PropertyRecord => Boolean(record));
+    if (imported.length) {
+      setRecords((current) => {
+        const ids = new Set(imported.map((record: PropertyRecord) => record.id));
+        return [...imported, ...current.filter((record) => !ids.has(record.id))];
+      });
+    }
+    return imported;
+  }
+
+  async function runSearch(event?: FormEvent) {
     event?.preventDefault();
     const terms = query.toLowerCase().split(/\s+/).filter((term) => term.length > 2);
     if (!terms.length) {
@@ -258,8 +379,20 @@ export function PropertyTool() {
       setSelectedId(match.id);
       setSearchNotice(`Best match selected from ${records.length} connected records.`);
     } else {
-      setSearchNotice("No local match. Connect a source or import a CSV to search more records.");
-      setPanel("data");
+      setSearchNotice("Searching the connected property source…");
+      try {
+        const connected = await pullConnectedRecords(query);
+        if (connected.length) {
+          setSelectedId(connected[0].id);
+          setSearchNotice(`${connected.length} connected records loaded with all available source fields.`);
+        } else {
+          setSearchNotice("No local match. Connect a source or import a CSV to search more records.");
+          setPanel("data");
+        }
+      } catch {
+        setSearchNotice("No local match. The database connector is not configured yet.");
+        setPanel("data");
+      }
     }
   }
 
@@ -270,7 +403,7 @@ export function PropertyTool() {
       header: true,
       skipEmptyLines: true,
       complete: ({ data }) => {
-        const imported = data.map(csvToRecord).filter((record): record is PropertyRecord => Boolean(record));
+        const imported = data.map((row, index) => sourceToRecord(row, index)).filter((record): record is PropertyRecord => Boolean(record));
         if (imported.length) {
           setRecords((current) => [...imported, ...current]);
           setSelectedId(imported[0].id);
@@ -285,11 +418,17 @@ export function PropertyTool() {
   }
 
   async function testConnector() {
-    setConnectorStatus("Checking…");
+    setConnectorStatus("Pulling records…");
     try {
-      const response = await fetch("/api/connectors/search?q=property");
-      const payload = await response.json();
-      setConnectorStatus(payload.configured ? "Connected" : "Ready for server details");
+      const imported = await pullConnectedRecords(query || selected.apn || selected.address);
+      if (imported.length) {
+        setSelectedId(imported[0].id);
+        setConnectorStatus(`${imported.length} loaded`);
+        setSearchNotice(`${imported.length} database records loaded with complete source fields.`);
+        setPanel(null);
+      } else {
+        setConnectorStatus("Ready for server details");
+      }
     } catch {
       setConnectorStatus("Could not reach connector");
     }
@@ -357,6 +496,7 @@ export function PropertyTool() {
 
         <div className="view-switch" role="tablist">
           <button className={view === "analyze" ? "active" : ""} onClick={() => setView("analyze")}><Calculator size={17} /> Analyze deal</button>
+          <button className={view === "market" ? "active" : ""} onClick={() => setView("market")}><ChartLineUp size={17} /> Market & record</button>
           <button className={view === "map" ? "active" : ""} onClick={() => setView("map")}><MapPin size={17} /> Map & field</button>
         </div>
 
@@ -422,6 +562,8 @@ export function PropertyTool() {
               <p className="disclaimer">Decision support only. Verify source records, title, value, condition, and applicable laws.</p>
             </aside>
           </div>
+        ) : view === "market" ? (
+          <MarketRecord selected={selected} comparables={comparables} guidance={compGuidance} onUseValue={() => { setArv(Math.round(compGuidance.midpoint)); setView("analyze"); }} />
         ) : (
           <FieldMap records={records} selected={selected} onSelect={setSelectedId} assigned={assigned} onAssign={() => setAssigned(true)} />
         )}
@@ -440,10 +582,10 @@ export function PropertyTool() {
             </div>
 
             {panel === "data" && <div className="drawer-body">
-              <h3>Bring in property data</h3><p>Start without an API. Upload a file now, then connect one database only when you need it.</p>
+              <h3>Bring in complete property data</h3><p>Upload a file or connect one source. Every source column is preserved, searchable, and available in the property record.</p>
               <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={importCsv} />
               <button className="connect-card featured" onClick={() => fileInput.current?.click()}><span><FileCsv size={25} /></span><div><strong>Upload CSV</strong><small>Address is the only required column. Common fields map automatically.</small></div><UploadSimple size={20} /></button>
-              <button className="connect-card" onClick={testConnector}><span><Database size={25} /></span><div><strong>LeadCurate or client API</strong><small>One secure server connector; no credentials stored in the browser.</small></div><em>{connectorStatus}</em></button>
+              <button className="connect-card" onClick={testConnector}><span><Database size={25} /></span><div><strong>LeadCurate or client database</strong><small>Pull matching properties, complete source fields, and nearby records for comparisons.</small></div><em>{connectorStatus}</em></button>
               <div className="connector-note"><Info size={18} /><span>The connector reads <code>LEADCURATE_API_URL</code> and <code>LEADCURATE_API_KEY</code> on the server. A client database can use the same adapter.</span></div>
             </div>}
 
@@ -483,7 +625,7 @@ export function PropertyTool() {
 }
 
 function MoneyField({ label, value, onChange, hint }: { label: string; value: number; onChange: (value: number) => void; hint: string }) {
-  return <label className="number-field"><span>{label}</span><div><b>$</b><input type="number" min="0" value={Math.round(value)} onChange={(event) => onChange(numberFrom(event.target.value))} /></div><small>{hint}</small></label>;
+  return <label className="number-field"><span>{label}</span><div><b>$</b><input type="text" inputMode="numeric" value={Math.round(value).toLocaleString("en-US")} onChange={(event) => onChange(numberFrom(event.target.value))} /></div><small>{hint}</small></label>;
 }
 
 function NumberField({ label, value, onChange, suffix }: { label: string; value: number; onChange: (value: number) => void; suffix: string }) {
@@ -492,6 +634,58 @@ function NumberField({ label, value, onChange, suffix }: { label: string; value:
 
 function Result({ label, value, primary = false }: { label: string; value: string; primary?: boolean }) {
   return <div className={primary ? "result primary" : "result"}><span>{label}</span><strong>{value}</strong></div>;
+}
+
+type Comparable = { record: PropertyRecord; distance: number; value: number; pricePerSqft: number; similarity: number };
+
+function MarketRecord({ selected, comparables, guidance, onUseValue }: {
+  selected: PropertyRecord;
+  comparables: Comparable[];
+  guidance: { low: number; high: number; midpoint: number; averagePpsf: number };
+  onUseValue: () => void;
+}) {
+  const standardFacts: Array<[string, string]> = [
+    ["Owner", selected.owner], ["Parcel / APN", selected.apn], ["County", selected.county], ["Property type", selected.propertyType],
+    ["Beds / baths", `${selected.beds || "—"} / ${selected.baths || "—"}`], ["Building size", selected.sqft ? `${selected.sqft.toLocaleString()} sq ft` : "Not provided"],
+    ["Year built", selected.yearBuilt ? String(selected.yearBuilt) : "Not provided"], ["Monthly rent", selected.rent ? money.format(selected.rent) : "Not provided"],
+    ["Source", selected.source], ["Last refreshed", selected.refreshed],
+  ];
+  const rawEntries = Object.entries(selected.rawFields ?? {}).filter(([, value]) => value !== "" && value !== null && value !== undefined);
+  const displayValue = (value: unknown) => typeof value === "object" ? JSON.stringify(value) : String(value);
+
+  return <div className="market-layout">
+    <section className="market-main">
+      <div className="panel-heading market-heading">
+        <div><div className="eyebrow">Nearby market</div><h2>Comparable property check</h2><p>Ranked from the records currently loaded or returned by the connected database.</p></div>
+        <span className="comp-count">{comparables.length} best matches</span>
+      </div>
+      <div className="market-summary">
+        <Result label="Comp-based midpoint" value={guidance.midpoint ? money.format(guidance.midpoint) : "Need comp records"} primary />
+        <Result label="Indicated range" value={guidance.low ? `${money.format(guidance.low)}–${money.format(guidance.high)}` : "—"} />
+        <Result label="Average price / sq ft" value={guidance.averagePpsf ? money.format(guidance.averagePpsf) : "—"} />
+        <button className="primary-button" disabled={!guidance.midpoint} onClick={onUseValue}><ArrowRight size={17} /> Use midpoint as ARV</button>
+      </div>
+      <div className="comp-table-wrap">
+        <table className="comp-table">
+          <thead><tr><th>Comparable</th><th>Distance</th><th>Size</th><th>Sale / value</th><th>Price / sq ft</th><th>Match</th></tr></thead>
+          <tbody>{comparables.map(({ record, distance, value, pricePerSqft, similarity }) => <tr key={record.id}>
+            <td><strong>{record.address}</strong><small>{record.city}, {record.state} {record.zip} · {record.saleDate || "Current value"}</small></td>
+            <td>{distance.toFixed(1)} mi</td><td>{record.sqft.toLocaleString()} sq ft</td><td>{money.format(value)}</td><td>{money.format(pricePerSqft)}</td><td><span className="match-pill">{Math.round(similarity)}%</span></td>
+          </tr>)}</tbody>
+        </table>
+        {!comparables.length && <div className="empty-comps"><ListMagnifyingGlass size={28} /><strong>No comparable records loaded yet</strong><span>Connect a database or import nearby sold properties with coordinates, square footage, and sale price.</span></div>}
+      </div>
+      <div className="method-note"><Info size={17} /><span>This is transparent decision support: nearby records are ranked by location, property type, size, and bedroom similarity. Confirm sale validity and condition before relying on the range.</span></div>
+    </section>
+
+    <aside className="record-panel">
+      <div className="eyebrow">Complete property record</div><h2>Everything the source provided</h2><p>Standard fields are organized first. Extra database columns remain visible below.</p>
+      <div className="fact-list">{standardFacts.map(([label, value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+      <div className="raw-heading"><strong>Additional source fields</strong><span>{rawEntries.length} fields</span></div>
+      <div className="raw-fields">{rawEntries.length ? rawEntries.map(([label, value]) => <div key={label}><span>{label}</span><strong>{displayValue(value)}</strong></div>) : <p>No extra fields were supplied for this record.</p>}</div>
+      <div className="signal-stack"><span>Signals</span><div>{selected.signals.map((signal) => <em key={signal}>{signal}</em>)}</div></div>
+    </aside>
+  </div>;
 }
 
 function FieldMap({ records, selected, onSelect, assigned, onAssign }: { records: PropertyRecord[]; selected: PropertyRecord; onSelect: (id: string) => void; assigned: boolean; onAssign: () => void }) {

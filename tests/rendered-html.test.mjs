@@ -34,6 +34,10 @@ test("ships the calculator, connector, and embed surfaces", async () => {
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   assert.match(tool, /Maximum allowable offer/);
+  assert.match(tool, /Market & record/);
+  assert.match(tool, /Comparable property check/);
+  assert.match(tool, /Everything the source provided/);
+  assert.match(tool, /rawFields/);
   assert.match(tool, /Upload CSV/);
   assert.match(tool, /MapLibre \+ open map tiles/);
   assert.match(tool, /Copy embed code/);
