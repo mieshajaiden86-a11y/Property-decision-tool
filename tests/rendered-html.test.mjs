@@ -52,7 +52,8 @@ test("ships the calculator, connector, and embed surfaces", async () => {
   assert.match(tool, /Calculator only/);
   assert.match(tool, /embedded-tool-shell/);
   assert.match(embed, /frameUrl\.searchParams\.set\("embed", "1"\)/);
-  assert.match(embed, /calculator-only visitor view/);
+  assert.match(embed, /script\.dataset\.mode \|\| "workspace"/);
+  assert.match(embed, /frameUrl\.searchParams\.set\("mode", mode\)/);
   assert.doesNotMatch(tool, /Verify condition and seller authority/);
   assert.doesNotMatch(tool, /Configure later/);
   assert.doesNotMatch(tool, /Setup required/);

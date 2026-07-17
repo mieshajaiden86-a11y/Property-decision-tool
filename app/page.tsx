@@ -8,10 +8,10 @@ export const metadata: Metadata = {
 };
 
 type HomeProps = {
-  searchParams: Promise<{ embed?: string; brand?: string; accent?: string }>;
+  searchParams: Promise<{ embed?: string; mode?: string; brand?: string; accent?: string }>;
 };
 
 export default async function Home({ searchParams }: HomeProps) {
   const params = await searchParams;
-  return <PropertyTool embedded={params.embed === "1"} initialBrand={params.brand} initialAccent={params.accent} />;
+  return <PropertyTool embedded={params.mode === "calculator"} initialBrand={params.brand} initialAccent={params.accent} />;
 }

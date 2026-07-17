@@ -14,7 +14,7 @@ This repository contains a working product, not a static mockup. It runs with in
 - Display mapped records with supplied coordinates using MapLibre
 - Print decision reports and open prefilled email summaries
 - Prepare and email field briefs
-- Embed a calculator-only visitor view in a website; owner controls and demo records are not rendered in that view
+- Embed the complete workspace in a website, including search, records, maps, data connection, imports, calculators, and field workflow
 - Change the local product name and accent color for white-label demonstrations
 
 See [HANDOFF.md](HANDOFF.md) for the complete product, data, integration, deployment, and security handoff.
@@ -63,4 +63,4 @@ The live product is currently public. Review the access and role plan in `HANDOF
 
 ## Website embed behavior
 
-`public/embed.js` now opens a calculator-only visitor view by default. It accepts `data-brand` and `data-accent`, but it does not expose the opportunity browser, owner fields, CSV imports, connector controls, white-label settings, or field-email controls. A `data-property` value is reserved for a future signed, server-authorized share flow; it is not treated as permission to expose a record.
+`public/embed.js` opens the complete workspace by default and accepts `data-brand`, `data-accent`, and an optional `data-property` preselection. Use `data-mode="calculator"` only when a restricted, public calculator is specifically desired. The workspace includes the original opportunity browser, search, owner/source fields, CSV import, connector controls, maps, property records, market comparisons, field preparation, and all four strategy calculators.

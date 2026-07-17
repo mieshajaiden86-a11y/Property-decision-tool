@@ -7,11 +7,11 @@
   var propertyId = script.dataset.property || "";
   var brand = script.dataset.brand || "";
   var accent = script.dataset.accent || "";
+  var mode = script.dataset.mode || "workspace";
   var source = new URL(script.src);
   var frameUrl = new URL("/", source.origin);
   frameUrl.searchParams.set("embed", "1");
-  // An embed is a calculator-only visitor view. A property ID is intentionally
-  // not used until server-side access controls and signed sharing are in place.
+  frameUrl.searchParams.set("mode", mode);
   if (propertyId) frameUrl.searchParams.set("property", propertyId);
   if (brand) frameUrl.searchParams.set("brand", brand);
   if (accent) frameUrl.searchParams.set("accent", accent);
